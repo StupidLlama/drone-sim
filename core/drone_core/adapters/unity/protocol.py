@@ -19,13 +19,19 @@ Unity -> Python
                     header["sonar"] (optional) = {"fov","min","max",
                               "beams":[[yaw_deg, pitch_deg, range], ...]}
                               range < 0 = no echo.
+                    header["link"] (optional, v5, RadioLinkView.cs) = {"pilot":[x,y,z] Unity world,
+                              "facing": compass deg, "walls","buildings","trees": what the pilot->drone
+                              line crosses, "zones":[{"x","y","z","kind","band","ch" (-1 = whole band),
+                              "eirp","duty"}]}
 Python -> Unity
     MSG_COMMAND (2): JSON {"forward","right","up" (m/s), "yaw_rate" (rad/s, + = turn right),
                            optional "est": {"has":1,"x","y","h","r","state",
                            "modes":[{"x","y","w"}] (v2, while hidden),
                            "route":{"kind","cert","active","i","pts":[{"x","y","z"}]} (v3, while
                            hidden: the scene it thinks the target vanished behind, how sure, and the
-                           scan route being flown, i = next waypoint)} for the ghost target}
+                           scan route being flown, i = next waypoint)} for the ghost target,
+                           optional "link" (v5): {"band","ch","sinr","margin","conn","lost","video","mbps",
+                           "age","ctrl","held","fs"} what the radio link is doing (RadioLinkView.cs)}
     MSG_RESET   (5): empty — respawn drone & target
     MSG_MAP     (6): Py->Unity, the 3-D obstacle map to draw: uint32 LE count | float32 LE voxel size (m) |
                      count x (int16 LE x, y, z in cm, core world frame: x east, y north, z up)
@@ -57,7 +63,7 @@ def encode(msg_type: int, payload: bytes = b"") -> bytes:
     return _HDR.pack(len(payload) + 1, msg_type) + payload
 
 
-def encode_command(cmd: VelocityCommand, est: dict | None = None) -> bytes:
+def encode_command(cmd: VelocityCommand, est: dict | None = None, link: dict | None = None) -> bytes:
     """est (optional, for the ghost target in Unity): where the core thinks the
     target is. {"x","y"} core world metres (= Unity x, z), "h" height of what the
     tracker boxes (m), "r" re-lock radius (m), "state" follow state, and (v2,
@@ -78,6 +84,8 @@ def encode_command(cmd: VelocityCommand, est: dict | None = None) -> bytes:
                                  "active": int(r.get("active", 0)), "i": int(r.get("i", 0)),
                                  "pts": [{"x": round(p[0], 2), "y": round(p[1], 2), "z": round(p[2], 2)}
                                          for p in r.get("pts", [])[:24]]}
+    if link is not None:
+        d["link"] = link
     return encode(MSG_COMMAND, json.dumps(d).encode())
 
 
@@ -135,6 +143,12 @@ def _jpeg(buf: bytes) -> np.ndarray:
     if image is None:
         raise ValueError("could not decode JPEG")
     return image
+
+
+def decode_header(payload: bytes) -> dict:
+    """Just the FRAME header JSON (cheap)."""
+    (hlen,) = _U32.unpack_from(payload, 0)
+    return json.loads(payload[4:4 + hlen].decode())
 
 
 def decode_frame(payload: bytes) -> tuple[MultiFrame, Telemetry]:

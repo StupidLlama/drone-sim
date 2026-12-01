@@ -202,6 +202,8 @@ public class DroneController : MonoBehaviour
         sb.Append('}');
         var sonar = GetComponent<SonarArray>();
         if (sonar != null && sonar.enabled) sb.Append(",\"sonar\":").Append(sonar.Json());
+        var radio = RadioLinkView.Instance;                       // v5: pilot + interference for the radio link
+        if (radio != null && radio.enabled) sb.Append(",\"link\":").Append(radio.Json());
         sb.Append('}');
         return sb.ToString();
     }

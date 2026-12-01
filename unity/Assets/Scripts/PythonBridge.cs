@@ -6,6 +6,7 @@
 //                               optional est:{has,x,y,h,r,state} = where Python thinks the target is,
 //                               est.modes:[{x,y,w}] = v2 top guesses while hidden,
 //                               est.route:{kind,cert,active,i,pts:[{x,y,z}]} = v3 scene + scan route}
+//                               link:{band,ch,sinr,margin,conn,lost,video,mbps,age,ctrl,held,fs} = v5 radio link -> RadioLinkView
 //              RESET(5):   empty
 //              MAP(6):     uint32 LE n | float32 LE voxel size | n x int16 LE (x,y,z cm, core frame) -> MapView
 using System;
@@ -36,7 +37,8 @@ public class PythonBridge : MonoBehaviour
     [Serializable] class PtMsg { public float x, y, z; }
     [Serializable] class RouteMsg { public string kind; public float cert; public int active, i; public PtMsg[] pts; }
     [Serializable] class EstMsg { public int has; public float x, y, h, r; public string state; public ModeMsg[] modes; public RouteMsg route; }
-    [Serializable] class CommandMsg { public float forward, right, up, yaw_rate; public EstMsg est; }
+    [Serializable] class LinkMsg { public string band, video, fs; public int ch, conn, held; public float sinr, margin, lost, mbps, age, ctrl; }
+    [Serializable] class CommandMsg { public float forward, right, up, yaw_rate; public EstMsg est; public LinkMsg link; }
 #pragma warning restore 0649
 
     TcpListener _listener;
@@ -171,6 +173,11 @@ public class PythonBridge : MonoBehaviour
             {
                 // JsonUtility is safe to call from background threads.
                 var m = JsonUtility.FromJson<CommandMsg>(Encoding.UTF8.GetString(payload));
+                var lk = m.link;
+                if (lk != null && !string.IsNullOrEmpty(lk.band))
+                    RadioLinkView.SetStatus(new RadioLinkView.Status {
+                        band = lk.band, ch = lk.ch, sinr = lk.sinr, margin = lk.margin, conn = lk.conn == 1, lost = lk.lost,
+                        video = lk.video ?? "", mbps = lk.mbps, age = lk.age, ctrl = lk.ctrl, held = lk.held == 1, fs = lk.fs ?? "" });
                 lock (_cmdLock)
                 {
                     _cmd = new Vector4(m.forward, m.right, m.up, m.yaw_rate);

@@ -41,6 +41,11 @@ class FlightSupervisor:
         self._last_telem_stamp: Optional[float] = None
         self._failsafe_cause: Optional[str] = None
 
+    def force_rth(self, reason: str) -> None:
+        """A failsafe from outside (radio link lost): return home now."""
+        if self.mode != RTH:
+            self.mode, self.reason = RTH, reason
+
     def request(self, mode: str) -> bool:
         """Operator command. Returns False if a failsafe refuses it."""
         if mode == FOLLOW and self._failsafe_cause is not None:
@@ -91,21 +96,25 @@ class FlightSupervisor:
         return FollowStatus(label, follow.target, VelocityCommand.hover())
 
     def _return_home(self, telem: Telemetry) -> tuple[VelocityCommand, bool]:
-        c = self.cfg
-        dx, dy = self.home[0] - telem.position[0], self.home[1] - telem.position[1]
-        dist = math.hypot(dx, dy)
-        alt_err = c.rth_altitude - telem.altitude
-        if dist < c.arrive_radius:
-            return VelocityCommand.hover(), True
-        # yaw is a compass heading (0 = +y, clockwise), so bearing = atan2(east, north)
-        bearing = math.atan2(dx, dy)
-        yaw_err = (bearing - telem.yaw + math.pi) % (2 * math.pi) - math.pi
-        speed = min(c.rth_speed, c.rth_kp * dist)
-        if alt_err > 1.0:            # climb first, travel once near RTH altitude
-            speed *= 0.3
-        return VelocityCommand(
-            forward=speed * math.cos(yaw_err),
-            right=speed * math.sin(yaw_err),
-            up=max(-1.0, min(1.0, alt_err)),
-            yaw_rate=max(-1.0, min(1.0, 1.5 * yaw_err)),   # nose toward home so the front sensor leads
-        ), False
+        return goto_point(telem, self.home, self.cfg)
+
+
+def goto_point(telem: Telemetry, goal, c: SupervisorConfig, altitude: float | None = None) -> tuple[VelocityCommand, bool]:
+    """Fly to goal (x, y): climb to altitude first (default the RTH altitude), nose first. -> (cmd, arrived)"""
+    dx, dy = goal[0] - telem.position[0], goal[1] - telem.position[1]
+    dist = math.hypot(dx, dy)
+    alt_err = (c.rth_altitude if altitude is None else altitude) - telem.altitude
+    if dist < c.arrive_radius:
+        return VelocityCommand.hover(), True
+    # yaw is a compass heading (0 = +y, clockwise), so bearing = atan2(east, north)
+    bearing = math.atan2(dx, dy)
+    yaw_err = (bearing - telem.yaw + math.pi) % (2 * math.pi) - math.pi
+    speed = min(c.rth_speed, c.rth_kp * dist)
+    if alt_err > 1.0:            # climb first, travel once near RTH altitude
+        speed *= 0.3
+    return VelocityCommand(
+        forward=speed * math.cos(yaw_err),
+        right=speed * math.sin(yaw_err),
+        up=max(-1.0, min(1.0, alt_err)),
+        yaw_rate=max(-1.0, min(1.0, 1.5 * yaw_err)),   # nose toward home so the front sensor leads
+    ), False

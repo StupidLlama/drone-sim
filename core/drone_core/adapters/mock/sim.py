@@ -78,6 +78,12 @@ class MockWorldConfig:
     sonar_max: float = 7.0
     sonar_min_echo: float = 0.03          # fraction of the beam an object must fill to echo
     target_path: TargetPath = field(default_factory=circle_path)
+    # --- radio link (v5) -----------------------------------------------------
+    pilot: Optional[object] = None        # domain.radio.PilotConfig; None = no pilot / link
+    interferers: tuple = ()               # domain.radio.Interferer, ...
+    multipath: float = 0.0                # 0 open field .. 1 city street (fading depth)
+    # Trees / bushes: radio loss only, not solid: ((x0, y0, x1, y1, height), ...)
+    foliage: tuple = ()
 
 
 class MockWorld:
@@ -411,9 +417,69 @@ class MockWorld:
             sonar=self.sonar() if self.cfg.sonar else None,
         )
 
+    def link_geometry(self):
+        """Pilot -> drone path for the radio link (truth: the radio physics uses it)."""
+        from drone_core.domain.radio import LinkGeometry
+        pc = self.cfg.pilot
+        loss, n = link_obstruction(pc.pos, self.pos, self.cfg.boxes, self.cfg.obstacles, self.cfg.foliage)
+        return LinkGeometry(pilot_pos=tuple(pc.pos), drone_pos=tuple(float(v) for v in self.pos),
+                            drone_yaw=self.yaw, drone_speed=float(np.linalg.norm(self.vel)),
+                            obstruction_db=loss, walls=n, multipath=self.cfg.multipath)
+
     def distance_to_target(self) -> float:
         d = self.target_pos() - self.pos
         return float(math.hypot(d[0], d[1]))
+
+
+# --- radio: what blocks the line between pilot and drone ---------------------------
+WALL_DB = {"2.4": 10.0, "5.8": 15.0}        # one wall (thin box)
+BUILDING_DB = {"2.4": 20.0, "5.8": 30.0}    # through a building (two walls + inside)
+PILLAR_DB = {"2.4": 15.0, "5.8": 22.0}
+GRAZE_DB = 6.0                              # line just clears an edge (inside the Fresnel zone)
+FOLIAGE_DB_PER_M = {"2.4": 0.25, "5.8": 0.45}
+
+
+def link_obstruction(a, b, boxes=(), pillars=(), foliage=()) -> tuple[dict, int]:
+    """dB lost per band on the straight line a -> b, and how many solid things it crosses."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    loss = {"2.4": 0.0, "5.8": 0.0}
+    n = 0
+    L = float(np.linalg.norm(b - a))
+    for box in boxes:
+        x0, y0, x1, y1, h = box
+        thick = min(abs(x1 - x0), abs(y1 - y0))
+        if segment_hits_box(a, b, box):
+            n += 1
+            for k in loss:
+                loss[k] += (WALL_DB if thick < 0.8 else BUILDING_DB)[k]
+        else:
+            # grazing: would it hit if the box were 0.6 Fresnel radii taller?
+            c = np.array([(x0 + x1) / 2, (y0 + y1) / 2, 0.0])
+            u = float(np.clip(np.dot(c - a, b - a) / max(L * L, 1e-9), 0.0, 1.0))
+            d1, d2 = u * L, (1 - u) * L
+            r = 0.6 * math.sqrt(0.125 * d1 * d2 / max(L, 1.0))
+            if r > 0.05 and segment_hits_box(a, b, (x0, y0, x1, y1, h + r)):
+                for k in loss:
+                    loss[k] += GRAZE_DB
+    for ox, oy, rad in pillars:
+        p = np.array([ox, oy, 0.0])
+        if _point_segment_dist(np.array([ox, oy, 0.0]), np.array([a[0], a[1], 0.0]),
+                               np.array([b[0], b[1], 0.0])) < rad:
+            n += 1
+            for k in loss:
+                loss[k] += PILLAR_DB[k]
+    if foliage and L > 0:
+        steps = max(2, int(L))
+        pts = a[None, :] + (b - a)[None, :] * (np.arange(steps) + 0.5)[:, None] / steps
+        inside = 0
+        for x0, y0, x1, y1, h in foliage:
+            m = ((pts[:, 0] >= min(x0, x1)) & (pts[:, 0] <= max(x0, x1)) & (pts[:, 1] >= min(y0, y1))
+                 & (pts[:, 1] <= max(y0, y1)) & (pts[:, 2] <= h))
+            inside += int(m.sum())
+        metres = inside * L / steps
+        for k in loss:
+            loss[k] += min(20.0, FOLIAGE_DB_PER_M[k] * metres)
+    return loss, n
 
 
 # --- boxes (walls, buildings) ---------------------------------------------------
@@ -548,6 +614,25 @@ class MockTelemetry:
 
     def latest(self) -> Optional[Telemetry]:
         return self.world.telemetry()
+
+
+class MockRadioEnvironment:
+    """RadioEnvironment port over the mock world."""
+
+    def __init__(self, world: MockWorld):
+        self.world = world
+
+    def geometry(self):
+        return self.world.link_geometry()
+
+    def interferers(self) -> tuple:
+        return self.world.cfg.interferers
+
+    def pilot(self):
+        return self.world.cfg.pilot
+
+    def now(self) -> float:
+        return self.world.t
 
 
 class MockClock:
