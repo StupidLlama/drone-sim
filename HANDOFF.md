@@ -1,4 +1,4 @@
-# Drone follow sim: handoff (2026-11-18)
+# Drone follow sim: handoff (updated 2026-12-01, v5 radio link)
 
 Paste this file (or point the new thread at it) to pick up where the last thread stopped.
 
@@ -19,6 +19,20 @@ Paste this file (or point the new thread at it) to pick up where the last thread
 - Manual: `cd core` then `python main.py --mode unity --tracker color` (or `--mode mock`).
 - Keys in Unity: V ghost target, Z scan route, X 3D map, B battery, Q/E or right-drag chase camera.
 - Keys in Python HUD: `[` `]` rotate the 3D map panel.
+
+## v5 radio link (2026-12-01, branch claude/project-thread-zik31m)
+Evan asked for radio interference + ways to solve it (plan doc https://claude.ai/artifact/1UKgiqD5fuProX9EpWEv96).
+General pilot <-> drone link (control up 50 Hz, telemetry + video down), not follow-only. `domain/radio.py`
+(profiles novatek / air3 / wifi, assumed numbers), `usecases/radio_link.py` (link budget, two-ray ground loss,
+walls, body, antenna pattern, fading, per-channel Wi-Fi / BT / jammer, packets, video queue + freezes),
+`link_guard.py` (range guard, default ON: Evan wants the drone never to fly itself out of range; only a sudden
+loss triggers RTH), `link_failsafe.py` (lost 3 s -> RTH at 30 m; `ladder` fix = back to good signal, resume),
+`link_session.py`, `adapters/link_channel.py` (ground brain). Fixes: hop, abr, diversity, aim, guard, ladder, bridge.
+`main.py --link --link-profile --link-fixes --brain onboard|ground --link-scale` (Unity distances x5).
+Unity: `RadioLinkView.cs` (pilot, J noise zone, K Wi-Fi crowd, L pilot turns away, link line + bar, SIGNAL LOST),
+previews freeze / go blocky. Link benchmark `tools/link_benchmark.py` (8 scenarios x 2 brains, fixes added one by
+one): onboard 60.4 -> guard 77.2 -> all 98.4; ground 53.8 -> all 90.6. Suites 1/2 unchanged (92.7 / 83.9).
+Later: relay drone / repeater (Evan said later); Evan may name his exact Novatek part / radio module.
 
 ## v4.1 fix (2026-11-19): round_wall_end never re-found -> 6.1 s / 10.5 s
 Belief INSIDE pile-up at a plain wall: door decided once per particle (`slid`), `set_doors(False)` when the
@@ -58,15 +72,15 @@ Without a map (`--no-map`, real mode) the flight is still v1; the belief only dr
 - Not verified inside Evan's Unity yet: the Unity map view (X). C# compiles against Unity refs.
 
 ## Rules for the next thread
-1. After every update run `python tools/benchmark.py --version vN --notes "..."` from `core/` and show a before/after table. Next version is **v5**.
+1. After every update run `python tools/benchmark.py --version vN --notes "..."` from `core/` and show a before/after table (link changes: also `tools/link_benchmark.py`). Next version is **v6**.
 2. Sync: after any change, md5-compare every file against both PC folders and push all differences, not just the files you touched (stale files broke Evan's runs twice).
 3. Keep the Python protocol (`adapters/unity/protocol.py`) and C# (`PythonBridge.cs`) in sync.
 4. New features go in `usecases/` and depend only on `ports/`; `main.py` is the only place things are wired together.
 
-## Next job: v5
+## Next job: v6
 - Orbit/spiral mapping while the target is idle, with one camera kept on them (Evan's idea);
   a gimbal would let the drone look straight down over low walls.
 - Room route timing is fragile (enters_building.1 swings 15-45% on small changes): use exits found on the map.
 - Open items: give-up rule from visible-reachable mass instead of timers, side/back cameras in suite 2
   (front-camera only), suite-1 pillar_occlusion ghost without a map.
-- Benchmark: `python tools/benchmark.py --version v5 --suite all --jobs 4 --notes "..."`, compare with v4.
+- Benchmark: `python tools/benchmark.py --version v6 --suite all --jobs 4 --notes "..."`, compare with v5.

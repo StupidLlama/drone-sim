@@ -89,3 +89,17 @@ class ObstacleMap(Protocol):
     def top_between(self, a, b, skip_start: float = 0.3, skip_end: float = 0.3, with_dist: bool = False): ...
 
     def occupied_above(self, x: float, y: float, z0: float, z1: float) -> bool: ...
+
+
+@runtime_checkable
+class RadioEnvironment(Protocol):
+    """What the radio link needs from the world: where the pilot and drone are,
+    what blocks the line between them, and who else is transmitting.
+    Mock: MockRadioEnvironment. Unity: the FRAME header's "link" block.
+    Real drone: the radio reports RSSI/SNR itself, so this port is sim-only."""
+
+    def geometry(self): ...          # -> domain.radio.LinkGeometry
+
+    def interferers(self) -> tuple: ...
+
+    def pilot(self): ...             # -> domain.radio.PilotConfig

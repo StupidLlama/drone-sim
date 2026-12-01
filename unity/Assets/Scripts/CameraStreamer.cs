@@ -68,6 +68,44 @@ public class CameraStreamer : MonoBehaviour
         if (InputCompat.Down(KeyCode.P)) showPreview = !showPreview;
     }
 
+    // v5 radio link: the previews show what the pilot's screen would: frozen
+    // when video drops, blocky when the bitrate goes down (RadioLinkView).
+    readonly List<RenderTexture> _frozen = new List<RenderTexture>(), _low = new List<RenderTexture>();
+    bool _wasFrozen;
+    string _lowLabel = "";
+
+    static float LinkScale(string label) =>
+        label == "720p" ? 0.67f : label == "480p" ? 0.44f : label == "360p" ? 0.33f : 1f;
+
+    void LateUpdate()
+    {
+        if (!showPreview || _rts.Count == 0) return;
+        bool frozen = RadioLinkView.VideoFrozen;
+        if (frozen && !_wasFrozen)
+            for (int i = 0; i < _rts.Count; i++)
+            {
+                if (_frozen.Count <= i) _frozen.Add(new RenderTexture(_rts[i].width, _rts[i].height, 0));
+                Graphics.Blit(_rts[i], _frozen[i]);
+            }
+        _wasFrozen = frozen;
+        string label = RadioLinkView.VideoLabel;
+        float s = LinkScale(label);
+        if (s < 1f)
+        {
+            if (label != _lowLabel)
+            {
+                foreach (var rt in _low) rt.Release();
+                _low.Clear();
+                foreach (var src in _rts)
+                    _low.Add(new RenderTexture(Mathf.Max(8, (int)(src.width * s)), Mathf.Max(8, (int)(src.height * s)), 0)
+                             { filterMode = FilterMode.Point });
+                _lowLabel = label;
+            }
+            for (int i = 0; i < _rts.Count; i++) Graphics.Blit(_rts[i], _low[i]);
+        }
+        else _lowLabel = "";
+    }
+
     // Each capture: turn the rig cameras on for one frame, then at the end of
     // that frame ask the GPU for the pixels asynchronously (no stall), and
     // encode the JPEGs on a worker thread. The main thread only does the depth
@@ -191,7 +229,11 @@ public class CameraStreamer : MonoBehaviour
         {
             int c = i % cols, r = i / cols;
             var rect = new Rect(Screen.width - (cols - c) * (w + 6) - 4, 10 + r * (h + 6), w, h);
-            GUI.DrawTexture(rect, _rts[i], ScaleMode.ScaleToFit, false);
+            Texture tex = _rts[i];
+            if (_wasFrozen && i < _frozen.Count) tex = _frozen[i];
+            else if (_lowLabel != "" && i < _low.Count) tex = _low[i];
+            GUI.DrawTexture(rect, tex, ScaleMode.ScaleToFit, false);
+            if (_wasFrozen) GUI.Label(new Rect(rect.x + 6, rect.yMax - 22, rect.width, 20), "VIDEO FROZEN");
             DrawCamLabel(rect, cameras[i]);
         }
     }

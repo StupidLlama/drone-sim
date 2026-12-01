@@ -24,6 +24,7 @@ drone means swapping adapters in `main.py`, nothing else.
 core/
   drone_core/
     domain/models.py          Frame, BoundingBox, Track, Telemetry, VelocityCommand (pure data)
+    domain/radio.py           v5: radio profiles (air3 / wifi / novatek), interferers, pilot, link state
     ports/__init__.py         CameraSource, TelemetrySource, DroneCommander, ObjectTracker, Clock
     usecases/
       pid.py                  PID with anti-windup + filtered D
@@ -44,6 +45,10 @@ core/
       flight_supervisor.py    FOLLOW / HOLD / RTH modes; low-battery and geofence failsafes
       avoidance.py            safety filter: brakes, then sidesteps around what's ahead
       follow_mission.py       the loop: camera → tracker → follow → avoidance → commander
+      radio_link.py           v5: pilot <-> drone radio link budget (signal, noise, packets, video)
+      link_guard.py           v5: range guard: never fly on its own to where the link would drop
+      link_failsafe.py        v5: signal lost -> return home (or the smart "back to good signal" ladder)
+      link_session.py         v5: steps the link each tick, pilot buttons, guard, failsafe
     adapters/
       unity/                  TCP protocol + bridge (camera, telemetry, commander)
       yolo/                   Ultralytics YOLO + ByteTrack as an ObjectTracker
@@ -51,10 +56,12 @@ core/
       hardware/real.py        OpenCV cameras (1 or 4) + MAVSDK offboard (real drone, untested)
       depth/depth_anything.py camera image → metric depth for the map on the real drone (untested)
       hud.py                  OpenCV debug window + mode keys
+      link_channel.py         v5 ground brain: camera / telemetry / commands go through the link
       recorder.py             CSV flight log
   main.py                     composition root: picks adapters from --mode/--tracker
   tools/fake_unity.py         speaks Unity's protocol using the mock world
   tools/plot_log.py           plots a flight log for PID tuning
+  tools/link_benchmark.py     v5: radio link scenarios, fixes switched on one by one
   tests/test_core.py
 unity/Assets/Scripts/         the C# side (10 scripts)
 ```
@@ -123,6 +130,9 @@ python main.py --mode unity --tracker yolo --device 0      # or cpu / mps
 | V | show/hide the ghost target: where Python thinks the person is (see below) |
 | X | show/hide the 3-D obstacle map Python built (blocks coloured by height) |
 | Z | show/hide the scan route the drone flies while the target is hidden (v3) |
+| J | v5 radio: strong 2.4 GHz noise zone (jammer-like) ahead of the start, on/off (red dome) |
+| K | v5 radio: busy Wi-Fi crowd around the pilot, on/off (yellow / blue balls) |
+| L | v5 radio: the pilot (blue figure) turns their back on the drone / faces it again |
 | R | reset drone and target |
 | F1 | hide help |
 
@@ -380,6 +390,64 @@ the drone was when telemetry first arrived.
 * **Geofence** (`--geofence 80` metres from home, 0 = off): forces return home.
 * The obstacle filter still applies in every mode, so return-home also steers around things.
 
+### Radio link and interference (v5)
+
+Run with `--link` to simulate the radio between the pilot (controller + phone app) and the
+drone. It is a general link layer, not a follow feature: it carries the pilot's buttons
+and sticks up (50 Hz), telemetry down (10 Hz) and the live video down, for every mode.
+
+```bash
+python main.py --mode unity --tracker color --link                              # Novatek-style radio, range guard on
+python main.py --mode unity --tracker color --link --link-fixes all             # every fix on
+python main.py --mode unity --tracker color --link --brain ground --link-fixes none   # tracking on the ground, no fixes
+python main.py --mode mock --tracker color --link                               # no Unity: pilot 250 m away in a busy park
+```
+
+Every tick `usecases/radio_link.py` works out a link budget: transmit power and antenna
+gains, minus distance loss (free space, then 40 dB per decade beyond the ground-reflection
+crossover, so flying low and far hurts), walls / buildings / trees on the line, the pilot's
+own body when they face away, the antenna pattern (controller aim, drone heading) and
+fading (deep and fast in a street). Against that: the noise floor plus every interferer
+that is on (Wi-Fi on the same or neighbouring channel, Bluetooth, power lines, a
+jammer-like noise source). Signal over noise gives the data rate, packet loss, retries and
+delay, then the three streams: control (is the link up?), telemetry, and video (a queue
+that grows when the link is slower than the bitrate, and a picture that freezes until the
+next keyframe when a frame breaks).
+
+Radios (`--link-profile`, assumed numbers, not measured): `novatek` = a Novatek camera chip
+(H.265, 80 ms encoder) with a separate dual-band 2x2 Wi-Fi module (default; Novatek makes
+the camera chip, not the radio), `air3` = Air 3-style dual-band link, `wifi` = cheap 2.4 GHz
+toy drone.
+
+Where tracking runs (`--brain`): `onboard` (like DJI; a dead link only costs the pilot's
+view and buttons) or `ground` (frames come down and commands go up the link, so a dead link
+also blinds the tracker; the drone hovers after 0.5 s without commands).
+
+Losing the link: no control for 3 s = "signal lost" -> return home (climbs to 30 m),
+latched until the pilot presses a button that gets through.
+
+Fixes (`--link-fixes`, comma list, `all` or `none`; default `guard`):
+
+| fix | what it does |
+|---|---|
+| `guard` | range guard (on by default): predicts the margin where each move would take the drone and shortens moves that would drop under 10 dB; if already under, backs toward the pilot and climbs. Moves that keep or improve the margin are never limited, so only a sudden loss can trigger return home |
+| `hop` | measures every channel, jumps to the cleanest, switches 2.4 <-> 5.8 GHz |
+| `abr` | video bitrate follows the link (down to 1 Mbit/s), error correction, quick recovery |
+| `diversity` | best of several drone antennas, moment by moment |
+| `aim` | app arrow: the pilot turns to face the drone and tilts the antennas, 2 s late |
+| `ladder` | smart failsafe: on loss fly back along the trail to the last good-signal spot, resume the job if the link returns, return home after 20 s |
+| `bridge` | ground brain: keep flying on the target prediction through dropped frames |
+
+Unity shows the pilot (blue figure), a line from pilot to drone (green / yellow / red by
+margin, grey when lost), a link bar at the bottom left (band, channel, signal, video
+quality and age, guard / failsafe), a big SIGNAL LOST banner, and the camera previews
+freeze or go blocky like the pilot's screen would. Unity's world is about 200 m across, so
+distances from the pilot are stretched 5x (`--link-scale`). Keys J, K, L above.
+
+Benchmark: `python tools/link_benchmark.py --version v5 --jobs 4` flies 8 link scenarios
+for both brains with the fixes added one at a time, and writes
+`benchmarks/LINK_REPORT.md`.
+
 ### Tuning with a flight log
 
 ```bash
@@ -440,11 +508,30 @@ Every message: `uint32 BE length(type+payload) | uint8 type | payload`.
   for the ghost (`modes` = the top belief guesses while the target is hidden, v2; `route`
   = the scene it thinks they vanished behind, how sure, and the scan route, `i` = next
   stop, points in core world metres with z up, v3).
+* v5: FRAME header `link: {pilot [x,y,z], facing, walls, buildings, trees, zones: [{x, y, z, kind, band, ch, eirp, duty}]}`
+  (Unity world, `ch` -1 = whole band) from `RadioLinkView.cs`; COMMAND `link: {band, ch, sinr, margin, conn, lost,
+  video, mbps, age, ctrl, held, fs}` back for the link bar.
 * Python→Unity `RESET (5)`: empty.
 
 Unity hovers if no command arrives for 0.5 s; Python hovers if frames stop for 0.5 s.
 
 ## What's tested and what isn't
+
+* **v5 radio link (11 new tests, 72 + 1 skipped in all):** 5.8 GHz loses ~7.6 dB more than
+  2.4 GHz; low-and-far loses 12 dB per doubling of distance (6 dB when high); the link holds
+  at 200 m and drops at 4 km low; a building costs 20 / 30 dB and seeing over it costs none;
+  hopping escapes a jammed 2.4 GHz band to 5.8 GHz; adaptive bitrate keeps video live at
+  700 m where a fixed bitrate freezes; diversity adds > 2 dB; the aim hint wins back > 8 dB
+  when the pilot faces away; the range guard shortens moves away from the pilot but never
+  moves back, climbs when under the line; signal lost -> return home after 3 s, and the
+  ladder flies back to good signal and resumes; in ground-brain mode the drone hovers 0.5 s
+  after commands stop and then goes home by itself; a pilot's STOP reaches the drone.
+  Link benchmark (`benchmarks/LINK_REPORT.md`, Novatek-style radio): onboard brain 60.4 with
+  no fixes -> 77.2 with the range guard -> 98.4 with all fixes; ground brain 53.8 -> 90.6.
+  Suites 1 and 2 (link off) are unchanged: 92.7 and 83.9, same as v4.1.
+  `RadioLinkView.cs` compiled here against stand-in Unity types only, and the edits to
+  `PythonBridge.cs`, `DroneController.cs`, `CameraStreamer.cs` and `SceneBootstrap.cs`
+  weren't compiled: check the Console after opening Unity.
 
 * **v4.1 fix: lost after going round a wall end (1 new test + scenario, 61 + 1 skipped):**
   Evan went round two corners of a high wall and the drone never re-locked, even when he

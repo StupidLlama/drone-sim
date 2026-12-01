@@ -44,7 +44,7 @@ class FollowMission:
                  on_tick: Optional[Callable[[TickResult], None]] = None,
                  frame_timeout_s: float = 0.5, supervisor: Optional[FlightSupervisor] = None,
                  surround_map=None, depth_estimator=None, depth_every: int = 3,
-                 voxel_map=None):
+                 voxel_map=None, link=None, bridge_gaps: bool = False):
         self.camera = camera
         self.tracker = tracker
         self.commander = commander
@@ -75,38 +75,61 @@ class FollowMission:
         self._last_map_sent = -1e9
         self._last_frame_t: Optional[float] = None
         self._last_frame_id: Optional[int] = None
+        # Radio link (usecases/link_session.LinkSession): pilot buttons, range guard,
+        # signal-lost failsafe. None = no link simulated (as before v5).
+        self.link = link
+        # Ground brain: when video frames don't arrive, keep flying on the target
+        # prediction instead of hovering (the "bridge" fix).
+        self.bridge_gaps = bridge_gaps
+        self.bridge_max_s = 2.0
+        self._last_multi: Optional[MultiFrame] = None
 
     def tick(self) -> Optional[TickResult]:
         now = self.clock.now()
         multi = self._read()
+        if self.link is not None:
+            self.link.step(now)
         frame = multi.primary if multi is not None else None
+        bridging = False
         if frame is None or multi.frame_id == self._last_frame_id:
-            # No new image. Failsafe: hover if the feed has stalled.
-            if self._last_frame_t is not None and now - self._last_frame_t > self.frame_timeout_s:
-                self.commander.hover()
-            return None
-        self._last_frame_t = now
-        self._last_frame_id = multi.frame_id
+            # No new image.
+            if (self.bridge_gaps and self._last_multi is not None and self._last_frame_t is not None
+                    and now - self._last_frame_t <= self.bridge_max_s):
+                multi, frame, bridging = self._last_multi, self._last_multi.primary, True
+            else:
+                # Failsafe: hover if the feed has stalled.
+                if self._last_frame_t is not None and now - self._last_frame_t > self.frame_timeout_s:
+                    self.commander.hover()
+                return None
+        if not bridging:
+            self._last_frame_t = now
+            self._last_frame_id = multi.frame_id
+            self._last_multi = multi
 
         telem = self.telemetry.latest() if self.telemetry else None
         tracks: list[Track] = []
         other: dict = {}
-        for name, f in multi.frames.items():
-            tr = self.trackers.get(name)
-            if tr is None:
-                continue
-            found = [dataclasses.replace(t, camera=name) for t in tr.update(f)]
-            if name == "front":
-                tracks = found
-            else:
-                other[name] = found
-        if (self.surround_map is not None or self.voxel_map is not None) and telem is not None:
-            telem = self._update_map(multi, telem, {"front": tracks, **other})
-        if getattr(self.follow, "appearance", None) is not None:
-            self.follow.observe_appearance(frame.image, tracks, frame.width, frame.height, now, telem)
+        if not bridging:     # bridging: no new picture, the follow logic predicts from what it had
+            for name, f in multi.frames.items():
+                tr = self.trackers.get(name)
+                if tr is None:
+                    continue
+                found = [dataclasses.replace(t, camera=name) for t in tr.update(f)]
+                if name == "front":
+                    tracks = found
+                else:
+                    other[name] = found
+            if (self.surround_map is not None or self.voxel_map is not None) and telem is not None:
+                telem = self._update_map(multi, telem, {"front": tracks, **other})
+            if getattr(self.follow, "appearance", None) is not None:
+                self.follow.observe_appearance(frame.image, tracks, frame.width, frame.height, now, telem)
         status = self.follow.step(tracks, frame.width, frame.height, now, telem, other)
         if self.supervisor:
             status = self.supervisor.step(status, telem, now)   # may override with HOLD / RTH
+        if self.link is not None:
+            status = self.link.on_tick(now, telem, status)      # pilot buttons, range guard, signal-lost failsafe
+            if hasattr(self.commander, "show_link"):
+                self.commander.show_link(self.link.hud_status())    # Unity draws the link bar
         status.command = self.avoidance.apply(status.command, telem)
         if hasattr(self.commander, "show_estimate"):        # Unity draws a ghost there
             self.commander.show_estimate(self.follow.estimate(now, status.state))

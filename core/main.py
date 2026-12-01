@@ -4,6 +4,8 @@
     python main.py --mode unity --tracker color # Unity sim, red-target colour tracker
     python main.py --mode mock --tracker color  # pure-Python sim, no Unity, no YOLO
     python main.py --mode real --camera 0,1,2,3 --mavlink udp://:14540   # untested!
+    python main.py --mode unity --tracker color --link                         # + radio link (v5)
+    python main.py --mode unity --tracker color --link --link-fixes all --brain ground
 
 Multi-camera: Unity and the mock stream front/right/back/left; --cams front
 uses only the front one. The obstacle map is built when depth is available
@@ -100,6 +102,15 @@ def main() -> None:
     p.add_argument("--latency", type=float, default=0.08, help="camera-to-command delay to predict across (s)")
     p.add_argument("--geofence", type=float, default=80.0, help="auto return-home beyond this many metres (0 = off)")
     p.add_argument("--low-battery", type=float, default=0.20)
+    # v5: radio link between the pilot (controller + app) and the drone
+    p.add_argument("--link", action="store_true", help="simulate the pilot <-> drone radio link")
+    p.add_argument("--link-profile", default="novatek", help="radio: novatek | air3 | wifi (domain/radio.py)")
+    p.add_argument("--link-fixes", default="guard",
+                   help="comma list of hop,abr,diversity,aim,guard,ladder,bridge, or all / none (default: guard)")
+    p.add_argument("--brain", choices=["onboard", "ground"], default="onboard",
+                   help="where tracking runs: on the drone, or on the ground (frames and commands cross the link)")
+    p.add_argument("--link-scale", type=float, default=5.0,
+                   help="Unity: stretch distances from the pilot by this much (Unity's world is small)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -117,8 +128,17 @@ def main() -> None:
     elif args.mode == "mock":
         from drone_core.adapters.mock.sim import (MockClock, MockCommander, MockMultiCamera, MockTelemetry,
                                                   MockWorld, MockWorldConfig)
+        link_world = {}
+        if args.link:
+            from drone_core.domain.radio import Interferer, PilotConfig
+            # pilot 250 m south in a busy park (Wi-Fi + Bluetooth around them)
+            link_world = dict(pilot=PilotConfig(pos=(0.0, -250.0, 1.2)), interferers=(
+                Interferer((6, -246, 2.0), "2.4", 6, 20.0, 0.6, 0.02, "wifi"),
+                Interferer((-12, -256, 3.0), "2.4", 1, 20.0, 0.5, 0.02, "wifi"),
+                Interferer((-1, -249, 1.2), "2.4", None, 4.0, 0.3, 0.005, "bluetooth"),
+                Interferer((30, -230, 4.0), "5.8", 149, 23.0, 0.4, 0.02, "wifi")))
         world = MockWorld(MockWorldConfig(obstacles=((3, 8, 1.0), (-4, 3, 1.2), (6, 14, 1.5), (-2, 16, 0.8)),
-                                          branches=(((-3, 11, 2.8), (2, 12, 3.0), 0.04),), sonar=True))
+                                          branches=(((-3, 11, 2.8), (2, 12, 3.0), 0.04),), sonar=True, **link_world))
         camera = MockMultiCamera(world, with_depth=True)
         commander, telemetry = MockCommander(world), MockTelemetry(world)
         clock = MockClock(world)
@@ -132,6 +152,35 @@ def main() -> None:
         commander = telemetry = drone
 
     supervisor = FlightSupervisor(SupervisorConfig(geofence_radius=args.geofence, low_battery=args.low_battery))
+
+    session = None
+    if args.link:
+        from drone_core.domain.radio import FIXES, PROFILES
+        from drone_core.usecases.link_session import LinkSession
+        from drone_core.usecases.radio_link import RadioLink
+        if args.mode == "real":
+            raise SystemExit("--link is a simulation; the real drone's radio reports its own signal")
+        fixes = (FIXES if args.link_fixes == "all" else () if args.link_fixes == "none"
+                 else tuple(f for f in args.link_fixes.split(",") if f))
+        bad = [f for f in fixes if f not in FIXES]
+        if bad or args.link_profile not in PROFILES:
+            raise SystemExit(f"unknown fix {bad} / profile {args.link_profile}; fixes: {FIXES}, profiles: {sorted(PROFILES)}")
+        if args.mode == "unity":
+            from drone_core.adapters.unity.bridge import UnityRadioEnvironment
+            env = UnityRadioEnvironment(bridge, scale=args.link_scale)
+        else:
+            from drone_core.adapters.mock.sim import MockRadioEnvironment
+            env = MockRadioEnvironment(world)
+        session = LinkSession(RadioLink(PROFILES[args.link_profile], fixes), env, brain=args.brain,
+                              supervisor=supervisor)
+        if args.brain == "ground":
+            from drone_core.adapters.link_channel import LinkedCamera, LinkedCommander, LinkedTelemetry
+            raw_telemetry = telemetry
+            camera = LinkedCamera(camera, session)
+            commander = LinkedCommander(commander, session, raw_telemetry)
+            telemetry = LinkedTelemetry(raw_telemetry, session)
+        log.info("radio link: %s radio, %s brain, fixes: %s", args.link_profile, args.brain,
+                 ", ".join(fixes) or "none")
 
     def on_key(ch: str) -> None:
         mode = {"f": FOLLOW, "h": RTH, " ": HOLD}.get(ch)
@@ -194,13 +243,18 @@ def main() -> None:
             c = r.status.command
             log.info("%-9s tracks=%d cmd fwd=%+.2f right=%+.2f up=%+.2f yaw=%+.2f",
                      r.status.state, len(r.tracks), c.forward, c.right, c.up, c.yaw_rate)
+            if session is not None and session.state is not None:
+                h = session.hud_status()
+                log.info("link %s/%s sinr %.0f dB margin %.0f dB %s video %s %.1f Mbit/s %s%s",
+                         h["band"], h["ch"], h["sinr"], h["margin"], "up" if h["conn"] else f"LOST {h['lost']:.1f} s",
+                         h["video"], h["mbps"], "GUARD " if h["held"] else "", h["fs"])
         if pace:
             time.sleep(pace)
 
     mission = FollowMission(camera, build_trackers(args, names), commander, follow,
                             AvoidanceFilter(AvoidanceConfig(vertical_dodge=vmap is not None)), telemetry, clock,
                             on_tick, supervisor=supervisor, surround_map=smap, depth_estimator=depth_estimator,
-                            voxel_map=vmap)
+                            voxel_map=vmap, link=session, bridge_gaps=args.link and "bridge" in session.link.fixes)
     try:
         mission.run(should_stop=lambda: bool(hud and hud.quit))
     except KeyboardInterrupt:
