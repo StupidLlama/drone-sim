@@ -13,6 +13,8 @@ Suite 2 (occlusion suite, v2+): ghost = mean metres from the ghost to the real p
 | **v3** | 92.7 | 83.6 | scene classifier (wall/hall/room, commit at 80%) + scan routes (idea A), v2 search may overrule wall/hall routes; people cut out of the 3-D map | 2026-11-18T17:16 |
 | **v4** | 92.7 | 75.9 | turn anticipation while following: wall/corner ahead on the map -> close in to 65% (>= 3 m, not when they walk at us) and swing 2.5 m to the outside of the turn; room route re-locks on anyone by the building (+ round_wall_end, run 2026-11-19 on the same code) | 2026-11-18T17:35 |
 | **v4.1** | 92.7 | 83.9 | fix: lost after going round a wall end. Belief: each particle decides door-or-not once, no doors into a wall/hall the classifier is sure of, no jitter into walls; clear look-alike gate grows 0.3 m/s after 5 s lost | 2026-11-19T03:51 |
+| **v5** |  |  | radio link, Novatek-style radio; fixes added one by one | 2026-12-01T07:36 |
+| **v5** | 92.7 | 83.9 | v5 radio link (link off here: same flight as v4.1) | 2026-12-01T07:38 |
 
 ## Suite 1
 
@@ -28,6 +30,7 @@ _walks a 6 m circle at 1.2 m/s_
 | v3 | 100.0 | 0.0 | 0.0 | 4.3 / 4.08 | 0.0 |  |  | 28.5 / 33.92 |
 | v4 | 100.0 | 0.0 | 0.0 | 4.3 / 4.08 | 0.0 |  |  | 24.38 / 30.44 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 4.3 / 4.08 | 0.0 |  |  | 21.26 / 25.45 |
+| v5 | 100.0 | 0.0 | 0.0 | 4.3 / 4.08 | 0.0 |  |  | 21.18 / 28.38 |
 
 ### run_straight
 _runs straight at 2.5 m/s_
@@ -41,6 +44,7 @@ _runs straight at 2.5 m/s_
 | v3 | 100.0 | 0.0 | 0.0 | 4.75 / 4.09 | 0.0 |  |  | 29.17 / 34.82 |
 | v4 | 100.0 | 0.0 | 0.0 | 4.75 / 4.09 | 0.0 |  |  | 25.24 / 31.87 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 4.75 / 4.09 | 0.0 |  |  | 21.31 / 24.62 |
+| v5 | 100.0 | 0.0 | 0.0 | 4.75 / 4.09 | 0.0 |  |  | 22.72 / 28.78 |
 
 ### walks_at_drone
 _walks straight at the drone (drone 6 m up)_
@@ -54,6 +58,7 @@ _walks straight at the drone (drone 6 m up)_
 | v3 | 100.0 | 0.0 | 0.0 | 3.05 / 2.18 | 0.0 |  |  | 31.38 / 35.09 |
 | v4 | 100.0 | 0.0 | 0.0 | 3.05 / 2.18 | 0.0 |  |  | 25.21 / 31.89 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 3.05 / 2.18 | 0.0 |  |  | 20.45 / 22.63 |
+| v5 | 100.0 | 0.0 | 0.0 | 3.05 / 2.18 | 0.0 |  |  | 22.64 / 28.64 |
 
 ### high_start
 _drone starts 7 m up, person stands still_
@@ -67,6 +72,7 @@ _drone starts 7 m up, person stands still_
 | v3 | 100.0 | 0.0 | 0.0 | 3.99 / 3.82 | 0.0 |  |  | 29.08 / 34.67 |
 | v4 | 100.0 | 0.0 | 0.0 | 3.99 / 3.82 | 0.0 |  |  | 25.37 / 31.65 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 3.99 / 3.82 | 0.0 |  |  | 21.77 / 25.32 |
+| v5 | 100.0 | 0.0 | 0.0 | 3.99 / 3.82 | 0.0 |  |  | 21.54 / 28.11 |
 
 ### pillar_occlusion
 _walks behind a 5 m wide pillar_
@@ -80,6 +86,7 @@ _walks behind a 5 m wide pillar_
 | v3 | 81.6 | 0.0 | 18.4 | 6.46 / 3.95 | 0.0 | 5.9 | 1.66 | 25.98 / 32.34 |
 | v4 | 81.6 | 0.0 | 18.4 | 6.46 / 3.95 | 0.0 | 5.9 | 1.66 | 26.2 / 32.15 |
 | v4.1 | 81.6 | 0.0 | 18.4 | 6.46 / 3.95 | 0.0 | 5.9 | 1.66 | 21.37 / 25.01 |
+| v5 | 81.6 | 0.0 | 18.4 | 6.46 / 3.95 | 0.0 | 5.9 | 1.66 | 20.7 / 27.11 |
 
 ### decoy_at_exit
 _steps into a shop for 8 s; meanwhile someone in the SAME red shirt (green trousers) walks on exactly where the target was heading_
@@ -93,6 +100,7 @@ _steps into a shop for 8 s; meanwhile someone in the SAME red shirt (green trous
 | v3 | 68.6 | 0.0 | 31.4 | 4.49 / 1.02 | 3.0 | 11.6 |  | 27.87 / 33.9 |
 | v4 | 68.6 | 0.0 | 31.4 | 4.49 / 1.02 | 3.0 | 11.6 |  | 26.58 / 32.6 |
 | v4.1 | 68.6 | 0.0 | 31.4 | 4.49 / 1.02 | 3.0 | 11.6 |  | 20.48 / 23.11 |
+| v5 | 68.6 | 0.0 | 31.4 | 4.49 / 1.02 | 3.0 | 11.6 |  | 20.67 / 29.03 |
 
 ### crossing_swap
 _a look-alike (same shirt) crosses right in front; tracker swaps their ids_
@@ -106,6 +114,7 @@ _a look-alike (same shirt) crosses right in front; tracker swaps their ids_
 | v3 | 92.0 | 1.5 | 6.5 | 4.42 / 3.55 | 0.0 | 0.4 |  | 27.02 / 34.52 |
 | v4 | 92.0 | 1.5 | 6.5 | 4.42 / 3.55 | 0.0 | 0.4 |  | 27.61 / 33.32 |
 | v4.1 | 92.0 | 1.5 | 6.5 | 4.42 / 3.55 | 0.0 | 0.4 |  | 21.03 / 24.23 |
+| v5 | 92.0 | 1.5 | 6.5 | 4.42 / 3.55 | 0.0 | 0.4 |  | 21.59 / 27.1 |
 
 ### crowd_walk
 _circle walk with 3 other people wandering nearby (different clothes)_
@@ -119,6 +128,7 @@ _circle walk with 3 other people wandering nearby (different clothes)_
 | v3 | 98.4 | 1.6 | 0.0 | 4.27 / 3.51 | 0.0 | 0.6 |  | 26.81 / 34.47 |
 | v4 | 98.4 | 1.6 | 0.0 | 4.27 / 3.51 | 0.0 | 0.6 |  | 25.54 / 32.61 |
 | v4.1 | 98.4 | 1.6 | 0.0 | 4.27 / 3.51 | 0.0 | 0.6 |  | 21.45 / 25.47 |
+| v5 | 98.4 | 1.6 | 0.0 | 4.27 / 3.51 | 0.0 | 0.6 |  | 22.86 / 28.97 |
 
 ### noisy_detector
 _missed frames, jitter, 100 ms lag, wind_
@@ -132,6 +142,7 @@ _missed frames, jitter, 100 ms lag, wind_
 | v3 | 100.0 | 0.0 | 0.0 | 4.41 / 3.93 | 0.0 |  |  | 26.14 / 32.77 |
 | v4 | 100.0 | 0.0 | 0.0 | 4.41 / 3.93 | 0.0 |  |  | 26.92 / 32.93 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 4.41 / 3.93 | 0.0 |  |  | 21.39 / 24.73 |
+| v5 | 100.0 | 0.0 | 0.0 | 4.41 / 3.93 | 0.0 |  |  | 21.03 / 27.56 |
 
 ### branch_climb
 _4 cm branch across the path at flight height (sonar)_
@@ -145,6 +156,7 @@ _4 cm branch across the path at flight height (sonar)_
 | v3 | 100.0 | 0.0 | 0.0 | 4.42 / 4.02 | 0.0 |  | 0.98 | 41.44 / 54.04 |
 | v4 | 100.0 | 0.0 | 0.0 | 4.42 / 4.02 | 0.0 |  | 0.98 | 41.27 / 55.27 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 4.42 / 4.02 | 0.0 |  | 0.98 | 34.59 / 41.48 |
+| v5 | 100.0 | 0.0 | 0.0 | 4.42 / 4.02 | 0.0 |  | 0.98 | 34.78 / 47.18 |
 
 ### shirt_only
 _colour tracker that only sees the red shirt (like Unity)_
@@ -158,6 +170,7 @@ _colour tracker that only sees the red shirt (like Unity)_
 | v3 | 100.0 | 0.0 | 0.0 | 4.28 / 4.03 | 0.0 |  |  | 28.07 / 34.72 |
 | v4 | 100.0 | 0.0 | 0.0 | 4.28 / 4.03 | 0.0 |  |  | 25.83 / 32.86 |
 | v4.1 | 100.0 | 0.0 | 0.0 | 4.28 / 4.03 | 0.0 |  |  | 22.33 / 26.21 |
+| v5 | 100.0 | 0.0 | 0.0 | 4.28 / 4.03 | 0.0 |  |  | 23.68 / 30.21 |
 
 ## Suite 2 (occlusion)
 
@@ -176,6 +189,8 @@ _walks behind a 5 m wide pillar and stops in its shadow (10 s / 5 s), then walks
 | v4 | stop 5 s | 88.8 | 0.0 | 0.0 | 4.1 | 0.5 | 1.12 |  /  | 81.9 | 2.31 | 30.72 / 41.05 |
 | v4.1 | stop 10 s | 89.5 | 0.0 | 0.0 | 3.9 | 0.5 | 1.04 |  /  | 85.9 | 2.31 | 25.09 / 32.34 |
 | v4.1 | stop 5 s | 89.5 | 0.0 | 0.0 | 3.9 | 0.5 | 1.04 |  /  | 85.9 | 2.31 | 24.91 / 33.2 |
+| v5 | stop 10 s | 89.5 | 0.0 | 0.0 | 3.9 | 0.5 | 1.04 |  /  | 85.9 | 2.31 | 28.49 / 40.81 |
+| v5 | stop 5 s | 89.5 | 0.0 | 0.0 | 3.9 | 0.5 | 1.04 |  /  | 85.9 | 2.31 | 26.7 / 37.76 |
 
 ### turn_at_corner
 _walks up the side of an 8x8 m building and turns round its far corner (keeps going / stops 8 s behind it)_
@@ -192,6 +207,8 @@ _walks up the side of an 8x8 m building and turns round its far corner (keeps go
 | v4 | stops behind it | 100.0 | 0.0 | 0.0 |  |  |  |  /  |  | 2.42 | 30.43 / 40.85 |
 | v4.1 | keeps going | 100.0 | 0.0 | 0.0 |  |  |  |  /  |  | 2.15 | 25.01 / 29.99 |
 | v4.1 | stops behind it | 100.0 | 0.0 | 0.0 |  |  |  |  /  |  | 2.42 | 25.13 / 30.14 |
+| v5 | keeps going | 100.0 | 0.0 | 0.0 |  |  |  |  /  |  | 2.15 | 25.77 / 34.83 |
+| v5 | stops behind it | 100.0 | 0.0 | 0.0 |  |  |  |  /  |  | 2.42 | 25.63 / 34.71 |
 
 ### u_turn_hidden
 _goes behind a 12 m wall, turns back after 4 / 6.5 m, comes out where it went in_
@@ -208,6 +225,8 @@ _goes behind a 12 m wall, turns back after 4 / 6.5 m, comes out where it went in
 | v4 | turns at 6.5 m | 93.2 | 0.0 | 0.0 | 2.9 | 0.5 | 1.91 |  /  | 71.9 | 2.58 | 30.9 / 41.8 |
 | v4.1 | turns at 4 m | 93.8 | 0.0 | 0.0 | 2.6 | 0.5 | 1.41 |  /  | 94.2 | 2.71 | 26.2 / 32.62 |
 | v4.1 | turns at 6.5 m | 93.8 | 0.0 | 0.0 | 2.6 | 0.5 | 1.65 |  /  | 71.2 | 2.53 | 26.85 / 33.74 |
+| v5 | turns at 4 m | 93.8 | 0.0 | 0.0 | 2.6 | 0.5 | 1.41 |  /  | 94.2 | 2.71 | 27.62 / 38.26 |
+| v5 | turns at 6.5 m | 93.8 | 0.0 | 0.0 | 2.6 | 0.5 | 1.65 |  /  | 71.2 | 2.53 | 27.24 / 38.92 |
 
 ### enters_building
 _walks into a 10x6 m shop, stays 15 s, leaves by the same door / a second door_
@@ -224,6 +243,8 @@ _walks into a 10x6 m shop, stays 15 s, leaves by the same door / a second door_
 | v4 | other door | 42.8 | 0.0 | 0.0 | 26.9 | 1.7 | 4.36 | 2.22 / 2.23 | 17.8 | 2.67 | 34.16 / 57.7 |
 | v4.1 | same door | 59.7 | 0.0 | 0.0 | 19.0 | 0.5 | 2.03 | 2.23 / 2.25 | 97.1 | 2.67 | 28.21 / 49.86 |
 | v4.1 | other door | 42.8 | 0.0 | 0.0 | 26.9 | 1.7 | 4.37 | 2.23 / 2.25 | 66.5 | 2.67 | 30.38 / 54.4 |
+| v5 | same door | 59.7 | 0.0 | 0.0 | 19.0 | 0.5 | 2.03 | 2.23 / 2.25 | 97.1 | 2.67 | 29.33 / 48.92 |
+| v5 | other door | 42.8 | 0.0 | 0.0 | 26.9 | 1.7 | 4.37 | 2.23 / 2.25 | 66.5 | 2.67 | 30.86 / 54.01 |
 
 ### decoy_at_exit_geo
 _steps into a real shop for 8 / 12 s; a same-shirt decoy walks on where it was heading_
@@ -240,6 +261,8 @@ _steps into a real shop for 8 / 12 s; a same-shirt decoy walks on where it was h
 | v4 | 12 s inside | 62.6 | 0.0 | 0.0 | 15.7 | 2.4 | 1.11 | 1.17 / 1.18 | 100.0 | 2.24 | 34.52 / 54.72 |
 | v4.1 | 8 s inside | 76.5 | 0.0 | 0.0 | 9.9 | 0.5 | 1.1 | 1.2 /  | 100.0 | 2.48 | 27.71 / 37.83 |
 | v4.1 | 12 s inside | 62.6 | 0.0 | 0.0 | 15.7 | 2.4 | 1.13 | 1.2 / 1.22 | 100.0 | 2.24 | 28.78 / 50.53 |
+| v5 | 8 s inside | 76.5 | 0.0 | 0.0 | 9.9 | 0.5 | 1.1 | 1.2 /  | 100.0 | 2.48 | 29.78 / 43.54 |
+| v5 | 12 s inside | 62.6 | 0.0 | 0.0 | 15.7 | 2.4 | 1.13 | 1.2 / 1.22 | 100.0 | 2.24 | 28.89 / 51.6 |
 
 ### low_wall_see_over
 _walks round the end of a 2.2 m wall and along behind it, stops 10 s / keeps walking; the drone can see over by climbing_
@@ -256,6 +279,8 @@ _walks round the end of a 2.2 m wall and along behind it, stops 10 s / keeps wal
 | v4 | keeps walking | 94.9 | 0.0 | 0.0 | 1.9 | 0.5 | 1.55 |  /  | 76.3 | 1.13 | 32.71 / 43.63 |
 | v4.1 | stops 10 s | 94.9 | 0.0 | 0.0 | 1.9 | 0.5 | 1.36 |  /  | 100.0 | 0.91 | 25.81 / 32.42 |
 | v4.1 | keeps walking | 94.9 | 0.0 | 0.0 | 1.9 | 0.5 | 1.36 |  /  | 100.0 | 1.21 | 25.85 / 32.1 |
+| v5 | stops 10 s | 94.9 | 0.0 | 0.0 | 1.9 | 0.5 | 1.36 |  /  | 100.0 | 0.91 | 28.5 / 41.2 |
+| v5 | keeps walking | 94.9 | 0.0 | 0.0 | 1.9 | 0.5 | 1.36 |  /  | 100.0 | 1.21 | 26.86 / 37.05 |
 
 ### into_hall
 _turns into a 3 m wide hall between two 14 m walls (3.5 m high); walks through it / stops 8 s half way_
@@ -272,6 +297,8 @@ _turns into a 3 m wide hall between two 14 m walls (3.5 m high); walks through i
 | v4 | stops 8 s inside | 94.0 | 0.0 | 0.0 | 1.6 | 0.5 | 0.49 |  /  | 100.0 | 0.68 | 32.33 / 43.6 |
 | v4.1 | walks through | 95.1 | 0.0 | 0.0 | 1.6 | 0.5 | 0.63 |  /  | 100.0 | 1.01 | 25.54 / 31.38 |
 | v4.1 | stops 8 s inside | 94.0 | 0.0 | 0.0 | 1.6 | 0.5 | 0.49 |  /  | 100.0 | 1.08 | 25.95 / 32.93 |
+| v5 | walks through | 95.1 | 0.0 | 0.0 | 1.6 | 0.5 | 0.63 |  /  | 100.0 | 1.01 | 30.66 / 44.78 |
+| v5 | stops 8 s inside | 94.0 | 0.0 | 0.0 | 1.6 | 0.5 | 0.49 |  /  | 100.0 | 1.08 | 30.32 / 43.42 |
 
 ### round_wall_end
 _goes round the end of a 12 m, 4 m high wall (two corners) and back along the far side, walking / running (Evan's Unity run, 2026-11-19)_
@@ -282,3 +309,5 @@ _goes round the end of a 12 m, 4 m high wall (two corners) and back along the fa
 | v4 | running | 9.5 | 0.0 | 1.1 | never | never | 16.16 | 12.97 / 17.45 | 1.1 | 1.38 | 30.22 / 52.27 |
 | v4.1 | walking | 85.5 | 0.0 | 0.0 | 6.1 | 0.5 | 4.13 | 6.19 /  | 23.0 | 1.75 | 26.22 / 34.42 |
 | v4.1 | running | 75.0 | 0.0 | 1.1 | 10.5 | 0.5 | 9.08 | 20.74 / 3.93 | 3.8 | 1.38 | 26.42 / 35.24 |
+| v5 | walking | 85.5 | 0.0 | 0.0 | 6.1 | 0.5 | 4.13 | 6.19 /  | 23.0 | 1.75 | 28.55 / 41.05 |
+| v5 | running | 75.0 | 0.0 | 1.1 | 10.5 | 0.5 | 9.08 | 20.74 / 3.93 | 3.8 | 1.38 | 28.11 / 44.49 |
