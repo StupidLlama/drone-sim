@@ -1,0 +1,47 @@
+# host test output, 2026-12-12
+$ g++ -O2 -std=c++17 -I ../lib/linkguard sim_walk.cpp && ./a.out
+unit checks: all passed
+
+Seconds of warning before the link drops (median / 10th pct; 300 runs each)
+scenario                       | yellow: reactive -> pred | red: reactive -> pred  | no warning    
+open field, walking away       | 30.1/19.9 -> 34.7/25.2 | 14.9/ 4.2 -> 15.0/ 4.2 |   0 ->   0
+open field, body blocks too    | 19.9/11.0 -> 22.9/15.0 |  9.1/ 0.7 ->  9.7/ 0.7 |   0 ->   0
+indoors, 2 walls               |  5.9/ 2.3 ->  6.6/ 3.2 |  1.7/ 0.4 ->  2.3/ 0.4 |   0 ->   0
+brisk walk (2 m/s)             | 14.7/ 7.6 -> 16.5/ 9.7 |  7.4/ 0.7 ->  8.0/ 0.7 |   0 ->   0
+
+Nuisance warnings per minute while the link is fine (avg of 50 runs)
+case                               | reactive | predict 
+standing, 20 dB spare              |     0.27 |     1.05
+standing, 15 dB spare              |     4.40 |     4.03
+pacing in and out, 20 dB +-5       |     1.87 |     2.90
+pacing in and out, 17 dB +-5       |     3.21 |     3.06
+
+3-D arrow after two sweeps (8 s each): angle from the best path (500 runs)
+  all            median  11.2 deg, 90th pct  17.8 deg
+  direct path    median   9.7 deg, 90th pct  16.3 deg (244 runs)
+  wall bounce    median  12.3 deg, 90th pct  19.3 deg (256 runs)
+  within 30 deg (inside the antenna's beam): 498 / 500
+
+$ g++ -O2 -std=c++17 -I ../lib/linkguard sim_aim.cpp && ./a.out
+unit checks: all passed
+
+Signal the sender puts toward the other unit (2 min walks, 200 runs each)
+sender                     | avg gain   | worse than omni | mean error
+omni (2 dBi)               |     2.0 dB |             - |          -
+-- controller (the pilot roughly faces the drone)
+fixed directional          |     6.1 dB |            1% |      24 deg
+servo-aimed directional    |     5.6 dB |            8% |      26 deg
+   servo time spent sweeping: 13%
+servo + omni fallback      |     5.0 dB |            8% |       -
+-- stick (the person faces where they walk)
+fixed directional          |    -4.7 dB |           69% |      86 deg
+servo-aimed directional    |    -1.1 dB |           49% |      65 deg
+   servo time spent sweeping: 17%
+servo + omni fallback      |     1.3 dB |           19% |       -
+servo-aimed, 270 deg servo |     2.0 dB |           31% |      47 deg
+   servo time spent sweeping: 17%
+   while tracking and the other unit is within reach: error 33 deg, gain 4.4 dB (67% of the time)
+
+After a 2-5 s blackout (stick, 270 deg servo, other unit within reach):
+  time from signal back to pointing within 30 deg
+  median 1.6 s, 90th pct 5.2 s (521 blackouts)
